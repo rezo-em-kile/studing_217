@@ -1,17 +1,6 @@
 import sys
 import time
 
-# Индексы полей узла: [ключ, значение, предыдущий_узел, следующий_узел]
-KEY, VAL, PREV, NEXT = 0, 1, 2, 3
-
-
-def hash_key(key, capacity):
-    h = 0
-    for ch in key:
-        h = (h * 31 + ord(ch)) & 0xFFFFFFFF
-    return h % capacity
-
-
 # Индексы полей узла, хэш-таблицы и кэша
 KEY, VAL, PREV, NEXT = 0, 1, 2, 3
 M_CAP, M_SIZE, M_BUCKETS = 0, 1, 2
