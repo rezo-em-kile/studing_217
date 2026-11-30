@@ -119,7 +119,7 @@ def simulate(lyudi, kassy, limit, zakrytie):
         "arrived": prishlo,
         "served": obsluzheno,
         "balked": ushlo,
-        "avg_wait": summaozh / prishlo if prishlo > 0 else 0.0,
+        "avg_wait": summaozh / obsluzheno if obsluzheno > 0 else 0.0,
         "max_wait": maxozh if obsluzheno > 0 else 0.0,
         "min_wait": minozh if obsluzheno > 0 else 0.0,
         "max_queue": maxochered,
