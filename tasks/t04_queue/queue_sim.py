@@ -1,3 +1,11 @@
+"""
+Симулятор очереди в магазине (задача 4).
+
+Режим 1 - покупатели из стандартного ввода (по строке «приход обслуживание»):
+    python queue_sim.py [--cashiers N] [--max-queue N|none] [--close T] < customers.txt
+Режим 2 - случайный поток покупателей:
+    python queue_sim.py [--cashiers N] [--max-queue N|none] --seed S [--minutes M] [--interval I] [--service МИН-МАКС]
+"""
 import heapq
 import math
 import random
