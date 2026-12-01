@@ -1,5 +1,6 @@
 import re
 import sys
+from dataclasses import dataclass, field
 
 # Цена места по символу из файла зала
 PRICES = {"o": 300, "V": 600, "D": 300}
@@ -13,6 +14,26 @@ TIME_RE = re.compile(r"^([0-9]{2}):([0-9]{2})$")  # ЧЧ:ММ
 
 class CommandError(Exception):
     """Ошибка в команде: печатается как «ОШИБКА: ...», работа продолжается."""
+
+
+@dataclass
+class Booking:
+    """Бронь одного места."""
+    number: int
+    name: str
+    session: str
+    row: int
+    seat: int
+    created: int                 # время создания, минуты от 00:00
+    status: str = "active"       # active / paid / cancelled
+    cancelled_at: int = 0        # время отмены (для истории)
+
+
+@dataclass
+class Session:
+    """Сеанс: необязательное время начала и список броней."""
+    start: object                # минуты от 00:00 или None
+    bookings: list = field(default_factory=list)
 
 
 def fail(text, code=1):
@@ -87,17 +108,17 @@ def find_session(name):
 
 def booking_state(booking):
     """active, paid, cancelled или expired (неоплаченная бронь через 10 минут)."""
-    if booking["status"] == "active" and now >= booking["created"] + HOLD_MINUTES:
+    if booking.status == "active" and now >= booking.created + HOLD_MINUTES:
         return "expired"
-    return booking["status"]
+    return booking.status
 
 
 def occupied_seats(session):
     """Множество занятых мест сеанса: оплаченные и ещё не истёкшие активные брони."""
     result = set()
-    for booking in session["bookings"]:
+    for booking in session.bookings:
         if booking_state(booking) in ("active", "paid"):
-            result.add((booking["row"], booking["seat"]))
+            result.add((booking.row, booking.seat))
     return result
 
 
@@ -129,7 +150,7 @@ for raw in sys.stdin.buffer:
                 start = parse_time(parts[2])
             if name in sessions:
                 raise CommandError(f"сеанс {name} уже существует")
-            sessions[name] = {"start": start, "bookings": []}
+            sessions[name] = Session(start=start)
             if start is None:
                 reply.append(f"Сеанс {name} добавлен")
             else:
@@ -144,8 +165,8 @@ for raw in sys.stdin.buffer:
             if len(parts) < 4:
                 raise CommandError("не указано имя пользователя")
             user = parts[3]
-            if session["start"] is not None and now >= session["start"]:
-                raise CommandError(f"сеанс {session_name} уже начался в {format_time(session['start'])}")
+            if session.start is not None and now >= session.start:
+                raise CommandError(f"сеанс {session_name} уже начался в {format_time(session.start)}")
 
             seats = []
             for chunk in parts[2].split(","):
@@ -168,9 +189,9 @@ for raw in sys.stdin.buffer:
 
             for row, seat in seats:
                 last_number = last_number + 1
-                booking = {"number": last_number, "name": user, "session": session_name, "row": row, "seat": seat,
-                     "created": now, "status": "active", "cancelled_at": 0}
-                session["bookings"].append(booking)
+                booking = Booking(number=last_number, name=user, session=session_name, row=row, seat=seat,
+                                  created=now)
+                session.bookings.append(booking)
                 bookings_by_number[last_number] = booking
                 price = PRICES[hall[row - 1][seat - 1]]
                 reply.append(f"Бронь {last_number}: {user}, сеанс {session_name}, ряд {row}, место {seat}, {price} руб. - УСПЕШНО")
@@ -183,7 +204,7 @@ for raw in sys.stdin.buffer:
             if number not in bookings_by_number:
                 raise CommandError(f"брони {number} нет")
             booking = bookings_by_number[number]
-            if booking["name"] != parts[2]:
+            if booking.name != parts[2]:
                 raise CommandError(f"бронь {number} оформлена на другого пользователя")
             state = booking_state(booking)
             if command == "pay":
@@ -193,15 +214,15 @@ for raw in sys.stdin.buffer:
                     raise CommandError(f"бронь {number} отменена, оплатить нельзя")
                 if state == "paid":
                     raise CommandError(f"бронь {number} уже оплачена")
-                booking["status"] = "paid"
+                booking.status = "paid"
                 reply.append(f"Бронь {number} оплачена")
             else:
                 if state == "expired":
                     raise CommandError(f"бронь {number} уже истекла")
                 if state == "cancelled":
                     raise CommandError(f"бронь {number} уже отменена")
-                booking["status"] = "cancelled"
-                booking["cancelled_at"] = now
+                booking.status = "cancelled"
+                booking.cancelled_at = now
                 reply.append(f"Бронь {number} отменена")
 
         elif command == "show" or command == "free" or command == "history":
@@ -229,19 +250,19 @@ for raw in sys.stdin.buffer:
                     reply.append(text.rstrip())
 
             else:
-                if len(session["bookings"]) == 0:
+                if len(session.bookings) == 0:
                     reply.append("История пуста")
-                for booking in session["bookings"]:
+                for booking in session.bookings:
                     state = booking_state(booking)
                     if state == "active":
                         caption = "активно"
                     elif state == "paid":
                         caption = "оплачено"
                     elif state == "cancelled":
-                        caption = f"отменено в {format_time(booking['cancelled_at'])}"
+                        caption = f"отменено в {format_time(booking.cancelled_at)}"
                     else:
-                        caption = f"истекло в {format_time(booking['created'] + HOLD_MINUTES)}"
-                    reply.append(f"  {format_time(booking['created'])} {booking['name']} → ряд {booking['row']}, место {booking['seat']} ({caption})")
+                        caption = f"истекло в {format_time(booking.created + HOLD_MINUTES)}"
+                    reply.append(f"  {format_time(booking.created)} {booking.name} → ряд {booking.row}, место {booking.seat} ({caption})")
 
         else:
             raise CommandError(f"неизвестная команда «{command}»")
