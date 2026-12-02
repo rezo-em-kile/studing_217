@@ -185,7 +185,7 @@ for raw in f:
     if not ok:
         broken += 1
         if len(brokenex) < 10:
-            brokenex.append("  строка " + str(lineno) + ": " + s)
+            brokenex.append("  строка " + str(lineno) + ": " + text.rstrip("\r\n"))
         continue
 
     # время события в секундах от 1970-01-01 (UTC)
