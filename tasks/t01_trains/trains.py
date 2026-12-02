@@ -98,3 +98,83 @@ def parse_schedule_lines(lines: Iterable[str]) -> list[TrainRecord]:
         )
 
     return records
+
+
+class StationDispatcher:
+    def __init__(self, trains: list[TrainRecord]) -> None:
+        self._ordered_trains = sorted(trains, key=lambda item: (item.arr_min, item.index))
+
+    def allocate(self) -> list[list[TrainRecord]]:
+        if not self._ordered_trains:
+            return []
+
+        busy_platforms: list[tuple[int, int]] = []  # (время_освобождения, номер_платформы)
+        free_platform_ids: list[int] = []
+        platform_logs: list[list[TrainRecord]] = []
+
+        for train in self._ordered_trains:
+            while busy_platforms and busy_platforms[0][0] <= train.arr_min:
+                _, released_id = heapq.heappop(busy_platforms)
+                heapq.heappush(free_platform_ids, released_id)
+
+            if free_platform_ids:
+                assigned_id = heapq.heappop(free_platform_ids)
+            else:
+                assigned_id = len(platform_logs)
+                platform_logs.append([])
+
+            platform_logs[assigned_id].append(train)
+            heapq.heappush(busy_platforms, (train.dep_min, assigned_id))
+
+        return platform_logs
+
+
+def render_schedule_report(platform_logs: list[list[TrainRecord]]) -> str:
+    if not platform_logs:
+        return "Минимальное количество платформ: 0"
+
+    output_lines = [
+        f"Минимальное количество платформ: {len(platform_logs)}",
+        "",
+        "Распределение по платформам:",
+    ]
+    for idx, assigned_trains in enumerate(platform_logs, start=1):
+        formatted_entries = ", ".join(
+            f"{t.title} ({t.arr_label}\u2013{t.dep_label})" for t in assigned_trains
+        )
+        output_lines.append(f"  Платформа {idx}: {formatted_entries}")
+
+    return "\n".join(output_lines)
+
+
+def _read_source(args: list[str]) -> list[str]:
+    if len(args) > 1:
+        raise ScheduleValidationError("ожидался не более одного аргумента с путём к файлу", exit_code=2)
+    if len(args) == 1:
+        file_path = args[0]
+        try:
+            with open(file_path, "r", encoding="utf-8") as handle:
+                return handle.readlines()
+        except OSError as err:
+            raise ScheduleValidationError(f"не удалось открыть файл '{file_path}': {err}", exit_code=1) from err
+
+    stdin_stream: TextIO = sys.stdin
+    return stdin_stream.readlines()
+
+
+def main(argv: list[str] | None = None) -> int:
+    cli_args = sys.argv[1:] if argv is None else argv
+    try:
+        raw_lines = _read_source(cli_args)
+        trains = parse_schedule_lines(raw_lines)
+        dispatcher = StationDispatcher(trains)
+        logs = dispatcher.allocate()
+        print(render_schedule_report(logs))
+        return 0
+    except ScheduleValidationError as err:
+        print(f"Ошибка: {err.reason}", file=sys.stderr)
+        return err.exit_code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
