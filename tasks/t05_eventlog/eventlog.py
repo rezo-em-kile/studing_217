@@ -122,11 +122,18 @@ def parse_line(raw_line: str) -> tuple[datetime, str, list[str]] | None:
     if not line:
         return None
 
-    seps = {ch for ch in ("|", ";", "\t") if ch in line}
-    if len(seps) != 1:
+    if "|" in line and ";" in line:
         return None
 
-    sep = next(iter(seps))
+    if "|" in line:
+        sep = "|"
+    elif ";" in line:
+        sep = ";"
+    elif "\t" in line:
+        sep = "\t"
+    else:
+        return None
+
     if sep == "\t":
         parts = [p.strip() for p in line.split("\t") if p.strip()]
     else:
