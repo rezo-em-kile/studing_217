@@ -122,26 +122,30 @@ def parse_line(raw_line: str) -> tuple[datetime, str, list[str]] | None:
     if not line:
         return None
 
+    first_pos = len(line) + 1
     sep = None
     for candidate in ("|", ";", "\t"):
-        if candidate in line:
+        pos = line.find(candidate)
+        if pos != -1 and pos < first_pos:
+            first_pos = pos
             sep = candidate
-            break
+
     if sep is None:
         return None
 
-    for other in ("|", ";", "\t"):
-        if other != sep and other in line:
-            return None
-
-    parts = line.split(sep)
-    if len(parts) < 2 or len(parts) > 3:
+    parts = line.split(sep, 2)
+    if len(parts) < 2:
         return None
 
     iter_parts = iter(parts)
     raw_ts = next(iter_parts).strip()
     raw_type = next(iter_parts).strip()
     raw_desc = next(iter_parts, "").strip()
+
+    if len(parts) == 2:
+        for other in ("|", ";", "\t"):
+            if other != sep and other in raw_type:
+                return None
 
     dt_utc = parse_timestamp_utc(raw_ts)
     if dt_utc is None:
@@ -223,8 +227,8 @@ def analyze_stream(filepath: str, bucket_min: int, gap_min: int) -> dict:
                 out_of_order_count += 1
             else:
                 diff_sec = (dt_utc - max_dt).total_seconds()
-                diff_min = int(diff_sec // 60)
-                if diff_min > gap_min:
+                if diff_sec > gap_min * 60:
+                    diff_min = int(diff_sec // 60)
                     gaps.append((max_dt, dt_utc, diff_min))
                 max_dt = dt_utc
 
