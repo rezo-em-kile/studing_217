@@ -5,6 +5,10 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 TYPE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
+TS_PREFIX_RE = re.compile(
+    r"^(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}"
+    r"(?:Z|[+-]\d{2}:?\d{2})?)(.*)$"
+)
 TS_RE = re.compile(
     r"^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})"
     r"(?:(Z)|([+-])(\d{2}):?(\d{2}))?$"
@@ -122,35 +126,43 @@ def parse_line(raw_line: str) -> tuple[datetime, str, list[str]] | None:
     if not line:
         return None
 
-    first_pos = len(line) + 1
-    sep = None
-    for candidate in ("|", ";", "\t"):
-        pos = line.find(candidate)
-        if pos != -1 and pos < first_pos:
-            first_pos = pos
-            sep = candidate
-
-    if sep is None:
+    prefix_match = TS_PREFIX_RE.match(line)
+    if not prefix_match:
         return None
 
-    if sep in ("|", ";") and "|" in line and ";" in line:
-        return None
-
-    if sep == "\t":
-        parts = [p.strip() for p in line.split("\t") if p.strip()]
-    else:
-        parts = line.split(sep, 2)
-
-    if len(parts) < 2:
-        return None
-
-    iter_parts = iter(parts)
-    raw_ts = next(iter_parts).strip()
-    raw_type = next(iter_parts).strip()
-    raw_desc = next(iter_parts, "").strip()
-
+    raw_ts, rest = prefix_match.groups()
     dt_utc = parse_timestamp_utc(raw_ts)
     if dt_utc is None:
+        return None
+
+    rest_no_spaces = rest.lstrip(" ")
+    if not rest_no_spaces:
+        return None
+
+    rest_trimmed = rest.lstrip(" \t")
+    if not rest_trimmed:
+        return None
+
+    first_non_ws = next(iter(rest_trimmed))
+    if first_non_ws in ("|", ";"):
+        sep = first_non_ws
+        other = ";" if sep == "|" else "|"
+        if other in rest_trimmed:
+            return None
+        after_sep = rest_trimmed[1:]
+        parts = after_sep.split(sep, 1)
+        iter_parts = iter(parts)
+        raw_type = next(iter_parts).strip()
+        raw_desc = next(iter_parts, "").strip()
+    elif "\t" in rest_no_spaces and next(iter(rest_no_spaces)) == "\t":
+        sep = "\t"
+        parts = [p.strip() for p in rest_no_spaces.split("\t") if p.strip()]
+        if not parts:
+            return None
+        iter_parts = iter(parts)
+        raw_type = next(iter_parts).strip()
+        raw_desc = next(iter_parts, "").strip()
+    else:
         return None
 
     if not TYPE_RE.match(raw_type):
@@ -159,7 +171,6 @@ def parse_line(raw_line: str) -> tuple[datetime, str, list[str]] | None:
     event_type = raw_type.upper()
     codes = extract_codes(raw_desc)
     return dt_utc, event_type, codes
-
 def get_bucket_start(dt_utc: datetime, bucket_min: int) -> datetime:
     midnight = dt_utc.replace(hour=0, minute=0, second=0, microsecond=0)
     minutes_from_midnight = (dt_utc.hour * 60) + dt_utc.minute
@@ -211,7 +222,7 @@ def analyze_stream(filepath: str, bucket_min: int, gap_min: int) -> dict:
             if parsed is None:
                 broken_count += 1
                 if len(broken_examples) < 10:
-                    broken_examples.append((line_num, stripped.strip()))
+                    broken_examples.append((line_num, stripped))
                 continue
 
             dt_utc, event_type, codes = parsed
