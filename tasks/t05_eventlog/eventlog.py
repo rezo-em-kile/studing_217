@@ -122,16 +122,18 @@ def parse_line(raw_line: str) -> tuple[datetime, str, list[str]] | None:
     if not line:
         return None
 
-    if "|" in line and ";" in line:
+    first_pos = len(line) + 1
+    sep = None
+    for candidate in ("|", ";", "\t"):
+        pos = line.find(candidate)
+        if pos != -1 and pos < first_pos:
+            first_pos = pos
+            sep = candidate
+
+    if sep is None:
         return None
 
-    if "|" in line:
-        sep = "|"
-    elif ";" in line:
-        sep = ";"
-    elif "\t" in line:
-        sep = "\t"
-    else:
+    if sep in ("|", ";") and "|" in line and ";" in line:
         return None
 
     if sep == "\t":
@@ -157,6 +159,7 @@ def parse_line(raw_line: str) -> tuple[datetime, str, list[str]] | None:
     event_type = raw_type.upper()
     codes = extract_codes(raw_desc)
     return dt_utc, event_type, codes
+
 def get_bucket_start(dt_utc: datetime, bucket_min: int) -> datetime:
     midnight = dt_utc.replace(hour=0, minute=0, second=0, microsecond=0)
     minutes_from_midnight = (dt_utc.hour * 60) + dt_utc.minute
