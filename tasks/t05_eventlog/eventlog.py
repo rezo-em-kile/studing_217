@@ -122,18 +122,16 @@ def parse_line(raw_line: str) -> tuple[datetime, str, list[str]] | None:
     if not line:
         return None
 
-    first_pos = len(line) + 1
-    sep = None
-    for candidate in ("|", ";", "\t"):
-        pos = line.find(candidate)
-        if pos != -1 and pos < first_pos:
-            first_pos = pos
-            sep = candidate
-
-    if sep is None:
+    seps = {ch for ch in ("|", ";", "\t") if ch in line}
+    if len(seps) != 1:
         return None
 
-    parts = line.split(sep, 2)
+    sep = next(iter(seps))
+    if sep == "\t":
+        parts = [p.strip() for p in line.split("\t") if p.strip()]
+    else:
+        parts = line.split(sep, 2)
+
     if len(parts) < 2:
         return None
 
@@ -141,11 +139,6 @@ def parse_line(raw_line: str) -> tuple[datetime, str, list[str]] | None:
     raw_ts = next(iter_parts).strip()
     raw_type = next(iter_parts).strip()
     raw_desc = next(iter_parts, "").strip()
-
-    if len(parts) == 2:
-        for other in ("|", ";", "\t"):
-            if other != sep and other in raw_type:
-                return None
 
     dt_utc = parse_timestamp_utc(raw_ts)
     if dt_utc is None:
