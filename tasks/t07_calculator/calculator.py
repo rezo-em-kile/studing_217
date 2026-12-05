@@ -25,7 +25,7 @@ HELP = """\
   history                     история вычислений
   save ФАЙЛ                   сохранить историю в файл
   help                        эта справка
-  exit, quit                  выход"""
+  exit, quit                  выход из программы"""
 
 _WHERE = re.compile(r"(?:,\s*)?(?<!\w)где(?!\w)", re.IGNORECASE)
 _ASSIGN = re.compile(r"\s*([^\W\d]\w*)\s*=\s*(\S.*?)\s*")
