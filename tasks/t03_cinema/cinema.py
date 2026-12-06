@@ -311,7 +311,7 @@ def main():
         sys.exit(1)
     first = True
     for raw in sys.stdin:
-        line = (raw.lstrip("﻿") if first else raw).strip()
+        line = (raw.lstrip("\ufeff") if first else raw).strip()
         first = False
         if not line:
             continue
