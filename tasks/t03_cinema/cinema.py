@@ -235,6 +235,8 @@ class Cinema:
 
     def cmd_show(self, args):
         session = self.find_session(self.single_name(args, "show"))
+        taken_seats = {(booking.row, booking.seat) for booking in session.bookings
+                       if booking.holds_seat(self.now)}
         width = len(f"Ряд {len(self.rows)}: ")
         seats = max(len(row) for row in self.rows)
         lines = [(" " * width + "".join(f"{n:<3}" for n in range(1, seats + 1))).rstrip()]
@@ -243,7 +245,7 @@ class Cinema:
             for seat_number, char in enumerate(row, 1):
                 if char == AISLE:
                     cells.append("   ")
-                elif session.is_taken(row_number, seat_number, self.now):
+                elif (row_number, seat_number) in taken_seats:
                     cells.append("x  ")
                 else:
                     cells.append(f"{char}  ")
