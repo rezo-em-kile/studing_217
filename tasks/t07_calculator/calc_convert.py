@@ -4,8 +4,10 @@ import math
 import re
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
+
 class CalcConvertError(Exception):
     pass
+
 
 CONVERT_RE = re.compile(
     r"^\s*convert\s+([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)"
@@ -83,6 +85,7 @@ TO_BASE_FACTOR: dict[str, Decimal] = {
     "h": Decimal("3600"),
     "day": Decimal("86400"),
 }
+
 def _convert_temp(val: Decimal, src: str, dst: str) -> Decimal:
     if src == "C":
         celsius = val
@@ -104,6 +107,7 @@ def _convert_temp(val: Decimal, src: str, dst: str) -> Decimal:
         return celsius + Decimal("273.15")
     raise CalcConvertError(f"неизвестная единица температуры '{dst}'")
 
+
 def format_significant_6(value: Decimal) -> str:
     if value.is_nan() or value.is_infinite():
         raise CalcConvertError("переполнение при конвертации")
@@ -113,33 +117,25 @@ def format_significant_6(value: Decimal) -> str:
 
     sign_str = "-" if value < 0 else ""
     abs_val = abs(value)
-
     exp = abs_val.adjusted()
+    mantissa = abs_val.scaleb(-exp)
+    rounded_m = mantissa.quantize(Decimal("1.00000"), rounding=ROUND_HALF_UP)
+    if rounded_m >= Decimal("10"):
+        rounded_m = (rounded_m / Decimal("10")).quantize(
+            Decimal("1.00000"), rounding=ROUND_HALF_UP
+        )
+        exp += 1
+
     if exp >= 15 or exp < -6:
-        mantissa = abs_val.scaleb(-exp)
-        rounded_m = mantissa.quantize(Decimal("1.00000"), rounding=ROUND_HALF_UP)
-        if rounded_m >= Decimal("10"):
-            rounded_m = (rounded_m / Decimal("10")).quantize(
-                Decimal("1.00000"), rounding=ROUND_HALF_UP
-            )
-            exp += 1
         m_str = format(rounded_m, "f").rstrip("0").rstrip(".")
         return f"{sign_str}{m_str}e{exp:+d}"
 
-    shift = 5 - exp
-    quant = Decimal(10) ** (-shift)
-    rounded = abs_val.quantize(quant, rounding=ROUND_HALF_UP)
-    if rounded == 0:
-        return "0"
-
-    new_exp = rounded.adjusted()
-    if new_exp >= 15:
-        return format_significant_6(rounded if not sign_str else -rounded)
-
-    s = format(rounded, "f")
+    scaled = rounded_m.scaleb(exp)
+    s = format(scaled, "f")
     if "." in s:
         s = s.rstrip("0").rstrip(".")
     return f"{sign_str}{s}"
+
 
 def evaluate_convert(line: str) -> str:
     match = CONVERT_RE.match(line)
@@ -184,3 +180,4 @@ def evaluate_convert(line: str) -> str:
 
     num_formatted = format_significant_6(converted)
     return f"{num_formatted} {raw_dst}"
+
