@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import math
 import re
@@ -167,7 +167,7 @@ def format_matrix_multiline(m: MatrixData, precision: int = 10) -> str:
     lines = [f"[{first_row},"]
     for idx, r_str in enumerate(rest_rows):
         suffix = "]" if idx == len(rest_rows) - 1 else ","
-        lines.append(f"  {r_str}{suffix}")
+        lines.append(f"   {r_str}{suffix}")
     return "\n".join(lines)
 
 

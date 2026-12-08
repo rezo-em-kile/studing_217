@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import math
 import re
@@ -99,7 +99,7 @@ def _tokenize_logic(expr: str) -> list[tuple[str, str]]:
             pos += 1
             continue
 
-        if ch.isdigit() or (ch == "." and pos + 1 < length and expr[pos + 1].isdigit()):
+        if ("0" <= ch <= "9") or (ch == "." and pos + 1 < length and ("0" <= expr[pos + 1] <= "9")):
             m = NUM_RE.match(expr[pos:])
             if not m:
                 raise CalcLogicError("некорректное число")

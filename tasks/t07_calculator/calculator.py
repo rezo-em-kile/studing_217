@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import re
 import sys
@@ -60,7 +60,7 @@ class CalculatorSession:
             if not self.history:
                 return "История пуста", False, False
             lines = [
-                f"{idx}. {entry}" for idx, entry in enumerate(self.history, start=1)
+                f"  {idx}. {entry}" for idx, entry in enumerate(self.history, start=1)
             ]
             return "\n".join(lines), False, False
 
