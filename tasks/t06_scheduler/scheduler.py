@@ -1,12 +1,11 @@
 from __future__ import annotations
 
 import heapq
+import json
 import os
 import re
-import shlex
 import sys
-from collections import deque
-from datetime import datetime
+from datetime import date
 
 LINE_RE = re.compile(
     r'^\s*задача\s+(\S+)\s*:\s*"([^"]*)"\s+-\s+зависит\s+от\s*:\s*(.*)$',
@@ -24,12 +23,39 @@ class TaskGraph:
     def has_task(self, name: str) -> bool:
         return name in self.deps
 
-    def add_task(
-        self, name: str, title: str = "", dep_list: list[str] | None = None
-    ) -> None:
-        self.deps[name] = list(dep_list) if dep_list else []
-        self.titles[name] = title
-        self.status[name] = "pending"
+    def is_blocked(self, name: str) -> bool:
+        if self.status.get(name) != "pending":
+            return False
+        seen: set[str] = set()
+        stack: list[str] = list(self.deps.get(name, ()))
+        while stack:
+            curr = stack.pop()
+            if self.status.get(curr) == "failed":
+                return True
+            if curr not in seen:
+                seen.add(curr)
+                stack.extend(self.deps.get(curr, ()))
+        return False
+
+    def effective_status_ru(self, name: str) -> str:
+        st = self.status.get(name, "pending")
+        if st == "done":
+            return "выполнена"
+        if st == "failed":
+            return "провалена"
+        if self.is_blocked(name):
+            return "заблокирована"
+        return "ожидает"
+
+    def is_ready(self, name: str) -> bool:
+        if self.status.get(name) != "pending":
+            return False
+        if self.is_blocked(name):
+            return False
+        for dep in self.deps.get(name, ()):
+            if self.status.get(dep) != "done":
+                return False
+        return True
 
 
 def parse_tasks_text(text: str) -> TaskGraph:
@@ -65,7 +91,11 @@ def parse_tasks_text(text: str) -> TaskGraph:
             seen_local: set[str] = set()
             for item in items:
                 dep_name = item.strip()
-                if not dep_name or dep_name == "-" or any(ch.isspace() for ch in dep_name):
+                if (
+                    not dep_name
+                    or dep_name == "-"
+                    or any(ch.isspace() for ch in dep_name)
+                ):
                     raise ValueError(
                         f"Ошибка: строка {line_num}: некорректная зависимость"
                     )
@@ -73,7 +103,9 @@ def parse_tasks_text(text: str) -> TaskGraph:
                     seen_local.add(dep_name)
                     parsed_deps.append(dep_name)
 
-        graph.add_task(name, title, [])
+        graph.deps[name] = []
+        graph.titles[name] = title
+        graph.status[name] = "pending"
         raw_deps[name] = (line_num, parsed_deps)
 
     for task_name, (line_num, dep_list) in raw_deps.items():
@@ -119,17 +151,27 @@ def find_cycle(deps: dict[str, list[str]]) -> list[str] | None:
     return None
 
 
-def reaches(deps: dict[str, list[str]], start: str, goal: str) -> bool:
-    seen: set[str] = set()
+def find_path(deps: dict[str, list[str]], start: str, goal: str) -> list[str] | None:
+    visited: set[str] = {start}
+    parent: dict[str, str | None] = {start: None}
     stack: list[str] = [start]
+
     while stack:
-        node = stack.pop()
-        if node == goal:
-            return True
-        if node not in seen:
-            seen.add(node)
-            stack.extend(deps.get(node, ()))
-    return False
+        curr = stack.pop()
+        if curr == goal:
+            chain: list[str] = []
+            node: str | None = goal
+            while node is not None:
+                chain.append(node)
+                node = parent[node]
+            chain.reverse()
+            return chain
+        for nxt in deps.get(curr, ()):
+            if nxt not in visited:
+                visited.add(nxt)
+                parent[nxt] = curr
+                stack.append(nxt)
+    return None
 
 
 def compute_order_and_stages(
@@ -214,3 +256,364 @@ def build_plan_report(graph: TaskGraph) -> str:
             lines.append(f"  Этап {idx}: [{joined}]")
 
     return "\n".join(lines)
+def parse_iso_date(raw_date: str) -> date | None:
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", raw_date):
+        return None
+    try:
+        return date.fromisoformat(raw_date)
+    except ValueError:
+        return None
+
+
+def validate_task_name(name: str) -> bool:
+    if not name or "," in name or any(ch.isspace() for ch in name):
+        return False
+    return True
+
+
+def handle_dialog_command(graph: TaskGraph, raw_line: str) -> str:
+    tokens = raw_line.split()
+    if not tokens:
+        return ""
+    iter_tok = iter(tokens)
+    cmd = next(iter_tok)
+    rest = list(iter_tok)
+
+    if cmd == "add":
+        if not rest:
+            return "ОШИБКА: не указано имя задачи"
+        iter_r = iter(rest)
+        name = next(iter_r)
+        dep_args = list(iter_r)
+        if not validate_task_name(name):
+            return f"ОШИБКА: некорректное имя задачи '{name}'"
+        if graph.has_task(name):
+            return f"ОШИБКА: задача {name} уже существует"
+
+        unique_deps: list[str] = []
+        seen_d: set[str] = set()
+        for d in dep_args:
+            if d == name:
+                return f"ОШИБКА: циклическая зависимость: {name} -> {name}"
+            if not graph.has_task(d):
+                return f"ОШИБКА: неизвестная зависимость '{d}'"
+            if d not in seen_d:
+                seen_d.add(d)
+                unique_deps.append(d)
+
+        graph.deps[name] = unique_deps
+        graph.titles[name] = ""
+        graph.status[name] = "pending"
+        return f"Задача {name} добавлена"
+
+    if cmd == "dep":
+        if len(rest) != 2:
+            return "ОШИБКА: ожидается формат: dep ИМЯ ОТ_ЧЕГО"
+        iter_r = iter(rest)
+        a = next(iter_r)
+        b = next(iter_r)
+        if not graph.has_task(a):
+            return f"ОШИБКА: задача '{a}' не найдена"
+        if not graph.has_task(b):
+            return f"ОШИБКА: задача '{b}' не найдена"
+        if a == b:
+            return f"ОШИБКА: циклическая зависимость: {a} -> {a}"
+        if b in graph.deps[a]:
+            return f"{a} зависит от {b}"
+        path_b_to_a = find_path(graph.deps, b, a)
+        if path_b_to_a is not None:
+            cycle_str = " -> ".join([a] + path_b_to_a)
+            return f"ОШИБКА: циклическая зависимость: {cycle_str}"
+        graph.deps[a].append(b)
+        return f"{a} зависит от {b}"
+
+    if cmd == "undep":
+        if len(rest) != 2:
+            return "ОШИБКА: ожидается формат: undep ИМЯ ОТ_ЧЕГО"
+        iter_r = iter(rest)
+        a = next(iter_r)
+        b = next(iter_r)
+        if not graph.has_task(a):
+            return f"ОШИБКА: задача '{a}' не найдена"
+        if not graph.has_task(b):
+            return f"ОШИБКА: задача '{b}' не найдена"
+        if b not in graph.deps[a]:
+            return f"ОШИБКА: задача {a} не зависит от {b}"
+        graph.deps[a] = [d for d in graph.deps[a] if d != b]
+        return f"{a} больше не зависит от {b}"
+
+    if cmd == "remove":
+        if len(rest) not in (1, 2):
+            return "ОШИБКА: ожидается формат: remove ИМЯ [--force]"
+        iter_r = iter(rest)
+        name = next(iter_r)
+        flag = next(iter_r, None)
+        if flag is not None and flag != "--force":
+            return f"ОШИБКА: неизвестный флаг '{flag}'"
+        force = flag == "--force"
+        if not graph.has_task(name):
+            return f"ОШИБКА: задача '{name}' не найдена"
+
+        dependents = sorted(
+            t for t, dep_list in graph.deps.items() if t != name and name in dep_list
+        )
+        if dependents and not force:
+            users_str = ", ".join(dependents)
+            return f"ОШИБКА: от {name} зависят задачи: {users_str}"
+
+        del graph.deps[name]
+        graph.titles.pop(name, None)
+        graph.status.pop(name, None)
+        graph.deadlines.pop(name, None)
+        for t in graph.deps:
+            graph.deps[t] = [d for d in graph.deps[t] if d != name]
+        return f"Задача {name} удалена"
+
+    if cmd == "done":
+        if len(rest) != 1:
+            return "ОШИБКА: ожидается формат: done ИМЯ"
+        name = next(iter(rest))
+        if not graph.has_task(name):
+            return f"ОШИБКА: задача '{name}' не найдена"
+        if graph.status.get(name) != "pending":
+            return f"ОШИБКА: задача {name} не находится в ожидании"
+        if graph.is_blocked(name):
+            return f"ОШИБКА: задача {name} заблокирована"
+        unmet = [d for d in graph.deps[name] if graph.status.get(d) != "done"]
+        if unmet:
+            return f"ОШИБКА: не выполнены зависимости для {name}"
+        graph.status[name] = "done"
+        return f"Задача {name} выполнена"
+
+    if cmd == "fail":
+        if len(rest) != 1:
+            return "ОШИБКА: ожидается формат: fail ИМЯ"
+        name = next(iter(rest))
+        if not graph.has_task(name):
+            return f"ОШИБКА: задача '{name}' не найдена"
+        if graph.status.get(name) != "pending" or graph.is_blocked(name):
+            return f"ОШИБКА: нельзя провалить задачу {name}"
+
+        before_blocked = {t for t in graph.deps if graph.is_blocked(t)}
+        graph.status[name] = "failed"
+        after_blocked = {t for t in graph.deps if graph.is_blocked(t)}
+        newly_blocked = sorted(after_blocked - before_blocked)
+        if newly_blocked:
+            return f"Задача {name} провалена; заблокированы: {', '.join(newly_blocked)}"
+        return f"Задача {name} провалена"
+
+    if cmd == "reset":
+        if len(rest) != 1:
+            return "ОШИБКА: ожидается формат: reset ИМЯ"
+        name = next(iter(rest))
+        if not graph.has_task(name):
+            return f"ОШИБКА: задача '{name}' не найдена"
+        if graph.status.get(name) != "failed":
+            return f"ОШИБКА: задача {name} не провалена"
+
+        before_blocked = {t for t in graph.deps if graph.is_blocked(t)}
+        graph.status[name] = "pending"
+        after_blocked = {t for t in graph.deps if graph.is_blocked(t)}
+        unblocked = sorted(before_blocked - after_blocked)
+        if unblocked:
+            return f"Задача {name} снова ожидает; разблокированы: {', '.join(unblocked)}"
+        return f"Задача {name} снова ожидает"
+
+    if cmd == "status":
+        if len(rest) != 1:
+            return "ОШИБКА: ожидается формат: status ИМЯ"
+        name = next(iter(rest))
+        if not graph.has_task(name):
+            return f"ОШИБКА: задача '{name}' не найдена"
+        return f"{name}: {graph.effective_status_ru(name)}"
+
+    if cmd == "ready":
+        if rest:
+            return "ОШИБКА: команда ready не принимает аргументов"
+        ready_list = sorted(t for t in graph.deps if graph.is_ready(t))
+        if not ready_list:
+            return "Готовы к выполнению: нет"
+        return f"Готовы к выполнению: {', '.join(ready_list)}"
+
+    if cmd == "order":
+        if rest:
+            return "ОШИБКА: команда order не принимает аргументов"
+        topo_order, _ = compute_order_and_stages(graph.deps)
+        if not topo_order:
+            return "Порядок: нет задач"
+        return f"Порядок: {', '.join(topo_order)}"
+
+    if cmd == "stages":
+        if rest:
+            return "ОШИБКА: команда stages не принимает аргументов"
+        _, stages = compute_order_and_stages(graph.deps)
+        if not stages:
+            return "Этапы: нет задач"
+        parts = [
+            f"Этап {idx}: [{', '.join(st_tasks)}]"
+            for idx, st_tasks in enumerate(stages, start=1)
+        ]
+        return "Этапы: " + "; ".join(parts)
+
+    if cmd == "plan":
+        if rest:
+            return "ОШИБКА: команда plan не принимает аргументов"
+        return build_plan_report(graph)
+
+    if cmd == "deadline":
+        if len(rest) != 2:
+            return "ОШИБКА: ожидается формат: deadline ИМЯ ГГГГ-ММ-ДД"
+        iter_r = iter(rest)
+        name = next(iter_r)
+        raw_d = next(iter_r)
+        if not graph.has_task(name):
+            return f"ОШИБКА: задача '{name}' не найдена"
+        if parse_iso_date(raw_d) is None:
+            return f"ОШИБКА: некорректная дата '{raw_d}'"
+        graph.deadlines[name] = raw_d
+        return f"Задача {name}: дедлайн {raw_d}"
+
+    if cmd == "overdue":
+        if len(rest) != 1:
+            return "ОШИБКА: ожидается формат: overdue ГГГГ-ММ-ДД"
+        raw_d = next(iter(rest))
+        cur_date = parse_iso_date(raw_d)
+        if cur_date is None:
+            return f"ОШИБКА: некорректная дата '{raw_d}'"
+        overdue_tasks: list[str] = []
+        for t, d_str in graph.deadlines.items():
+            if graph.status.get(t) != "done":
+                d_obj = parse_iso_date(d_str)
+                if d_obj is not None and d_obj < cur_date:
+                    overdue_tasks.append(t)
+        overdue_tasks.sort()
+        if not overdue_tasks:
+            return "Просрочены: нет"
+        return f"Просрочены: {', '.join(overdue_tasks)}"
+    if cmd == "save":
+        if len(rest) != 1:
+            return "ОШИБКА: ожидается формат: save ФАЙЛ"
+        filepath = next(iter(rest))
+        payload = {
+            "deps": graph.deps,
+            "titles": graph.titles,
+            "status": graph.status,
+            "deadlines": graph.deadlines,
+        }
+        try:
+            with open(filepath, "w", encoding="utf-8") as fh:
+                json.dump(payload, fh, ensure_ascii=False, indent=2)
+        except OSError as exc:
+            return f"ОШИБКА: не удалось сохранить файл: {exc}"
+        return f"Сохранено в {filepath}"
+
+    if cmd == "load":
+        if len(rest) != 1:
+            return "ОШИБКА: ожидается формат: load ФАЙЛ"
+        filepath = next(iter(rest))
+        try:
+            with open(filepath, "r", encoding="utf-8-sig") as fh:
+                payload = json.load(fh)
+        except (OSError, json.JSONDecodeError) as exc:
+            return f"ОШИБКА: не удалось загрузить файл: {exc}"
+
+        if not isinstance(payload, dict) or "deps" not in payload:
+            return "ОШИБКА: некорректный формат файла состояния"
+
+        raw_deps = payload.get("deps")
+        raw_titles = payload.get("titles", {})
+        raw_status = payload.get("status", {})
+        raw_deadlines = payload.get("deadlines", {})
+        if not isinstance(raw_deps, dict):
+            return "ОШИБКА: некорректные данные зависимостей"
+
+        new_deps: dict[str, list[str]] = {}
+        for k, v in raw_deps.items():
+            if not isinstance(k, str) or not isinstance(v, list):
+                return "ОШИБКА: некорректная структура графа"
+            new_deps[k] = [str(item) for item in v]
+
+        for k, v_list in new_deps.items():
+            for dep in v_list:
+                if dep not in new_deps:
+                    return f"ОШИБКА: неизвестная зависимость '{dep}'"
+
+        if find_cycle(new_deps) is not None:
+            return "ОШИБКА: в загружаемом файле обнаружен цикл"
+
+        new_graph = TaskGraph()
+        new_graph.deps = new_deps
+        for k in new_deps:
+            new_graph.titles[k] = str(raw_titles.get(k, ""))
+            st = str(raw_status.get(k, "pending"))
+            new_graph.status[k] = st if st in ("pending", "done", "failed") else "pending"
+            if k in raw_deadlines and raw_deadlines[k]:
+                new_graph.deadlines[k] = str(raw_deadlines[k])
+
+        graph.deps = new_graph.deps
+        graph.titles = new_graph.titles
+        graph.status = new_graph.status
+        graph.deadlines = new_graph.deadlines
+        return f"Загружено задач: {len(graph.deps)}"
+
+    return f"ОШИБКА: неизвестная команда '{cmd}'"
+
+
+def run_dialog() -> int:
+    graph = TaskGraph()
+    raw_input = sys.stdin.buffer.read().decode("utf-8-sig", errors="replace")
+    for raw_line in raw_input.splitlines():
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        reply = handle_dialog_command(graph, stripped)
+        if reply:
+            print(reply)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    if argv is None:
+        argv = sys.argv[1:]
+
+    if not argv:
+        return run_dialog()
+
+    if len(argv) != 1:
+        sys.stderr.write("Ошибка: ожидается один аргумент — путь к файлу задач.\n")
+        return 2
+
+    filepath = next(iter(argv))
+    if not os.path.exists(filepath):
+        sys.stderr.write(f"Ошибка: файл не найден: {filepath}\n")
+        return 1
+    if os.path.isdir(filepath):
+        sys.stderr.write(f"Ошибка: путь является каталогом: {filepath}\n")
+        return 1
+
+    try:
+        with open(filepath, "r", encoding="utf-8-sig") as fh:
+            content = fh.read()
+    except OSError as exc:
+        sys.stderr.write(f"Ошибка: не удалось прочитать файл: {exc}\n")
+        return 1
+
+    try:
+        graph = parse_tasks_text(content)
+    except ValueError as exc:
+        sys.stderr.write(f"{exc}\n")
+        return 1
+
+    cycle = find_cycle(graph.deps)
+    if cycle is not None:
+        print("ОШИБКА: обнаружена циклическая зависимость!")
+        print(f"Цепочка: {' -> '.join(cycle)}")
+        print("Невозможно определить порядок выполнения.")
+        return 1
+
+    print(build_plan_report(graph))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
