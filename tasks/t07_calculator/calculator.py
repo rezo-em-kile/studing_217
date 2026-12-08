@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import re
 import sys
 
@@ -14,12 +13,25 @@ LOGIC_DETECT_RE = re.compile(
     re.IGNORECASE,
 )
 
-HELP_TEXT = """Доступные режимы и команды калькулятора:
+HELP_TEXT = """Команды:
   Математика:  2 + 2 * 2, 2^3^2, sqrt(2), ln(e), log(8, 2), sin(pi/2), x^2 + 1 где x = 3
   Конвертер:   convert 5 km to miles, convert 100 C to F, convert 2 hours to min
   Матрицы:     matrix [[1, 2], [3, 4]] + [[5, 6], [7, 8]], matrix det [[1, 2], [3, 4]]
   Логика:      5 > 3 AND NOT false, x > 0 OR flag == true где x = -1, flag = true
   Служебные:   precision N, precision, history, save ФАЙЛ, help, exit, quit"""
+
+
+def _pluralize_znak(n: int) -> str:
+    n_abs = abs(n) % 100
+    n1 = n_abs % 10
+    if 11 <= n_abs <= 19:
+        return "знаков"
+    if n1 == 1:
+        return "знак"
+    if 2 <= n1 <= 4:
+        return "знака"
+    return "знаков"
+
 
 class CalculatorSession:
     def __init__(self) -> None:
@@ -53,7 +65,8 @@ class CalculatorSession:
             return "\n".join(lines), False, False
 
         if low == "precision":
-            return f"Текущая точность: {self.precision}", False, False
+            word = _pluralize_znak(self.precision)
+            return f"Текущая точность: {self.precision} {word} после запятой", False, False
 
         m_prec = re.match(r"^precision\s+(.+)$", line, re.IGNORECASE)
         if m_prec:
@@ -64,7 +77,8 @@ class CalculatorSession:
             if val < 0 or val > 15:
                 return "ОШИБКА: точность должна быть в диапазоне от 0 до 15", False, True
             self.precision = val
-            return f"Точность установлена: {self.precision}", False, False
+            word = _pluralize_znak(self.precision)
+            return f"Точность установлена: {self.precision} {word} после запятой", False, False
 
         m_save = re.match(r"^save(?:\s+(.*))?$", line, re.IGNORECASE)
         if m_save:
@@ -78,7 +92,6 @@ class CalculatorSession:
             except OSError as exc:
                 return f"ОШИБКА: не удалось сохранить историю: {exc}", False, True
             return f"История сохранена: {filepath}", False, False
-
         if re.match(r"^convert\b", line, re.IGNORECASE):
             try:
                 res = evaluate_convert(line)
@@ -114,6 +127,7 @@ class CalculatorSession:
         self._record_success(line, res)
         return f"= {res}", False, False
 
+
 def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv[1:]
@@ -121,10 +135,7 @@ def main(argv: list[str] | None = None) -> int:
     session = CalculatorSession()
 
     if argv:
-        if len(argv) > 1:
-            sys.stderr.write("Ошибка: ожидается не более одного аргумента.\n")
-            return 2
-        expr = next(iter(argv))
+        expr = " ".join(argv)
         if not expr.strip():
             print("ОШИБКА: пустое выражение")
             return 1
@@ -142,6 +153,6 @@ def main(argv: list[str] | None = None) -> int:
             break
     return 0
 
+
 if __name__ == "__main__":
     sys.exit(main())
-

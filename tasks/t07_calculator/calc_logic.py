@@ -7,8 +7,10 @@ MAX_INT_ABS = 10**1000
 IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 NUM_RE = re.compile(r"^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
 
+
 class CalcLogicError(Exception):
     pass
+
 
 def _check_num(val: int | float) -> int | float:
     if isinstance(val, bool):
@@ -23,20 +25,24 @@ def _check_num(val: int | float) -> int | float:
         return val
     raise CalcLogicError("некорректный числовой операнд")
 
+
 def _split_where(line: str) -> tuple[str, str | None]:
-    parts = re.split(r"(?<!\S)где(?!\S)", line)
+    parts = re.split(r"(?:,\s*|\s+)где(?:\s+|$)", line, flags=re.IGNORECASE)
     if len(parts) == 1:
+        if re.match(r"^\s*где(?:\s+|$)", line, flags=re.IGNORECASE):
+            raise CalcLogicError("пустое логическое выражение")
         return line.strip(), None
     if len(parts) > 2:
         raise CalcLogicError("повторное ключевое слово 'где'")
     iter_p = iter(parts)
-    expr_part = next(iter_p).strip()
+    expr_part = next(iter_p).strip().rstrip(",").strip()
     where_part = next(iter_p).strip()
     if not expr_part:
         raise CalcLogicError("пустое логическое выражение")
     if not where_part:
         raise CalcLogicError("не указаны переменные после 'где'")
     return expr_part, where_part
+
 
 def _parse_where_env(where_part: str) -> dict[str, int | float | bool]:
     env: dict[str, int | float | bool] = {}
@@ -80,6 +86,7 @@ def _parse_where_env(where_part: str) -> dict[str, int | float | bool]:
             except ValueError as exc:
                 raise CalcLogicError(f"некорректное число '{val_str}'") from exc
     return env
+
 
 def _tokenize_logic(expr: str) -> list[tuple[str, str]]:
     tokens: list[tuple[str, str]] = []
@@ -326,6 +333,7 @@ class _LogicParser:
             return val
 
         raise CalcLogicError(f"неожиданный элемент '{text}'")
+
 
 def evaluate_logic(line: str) -> str:
     expr_part, where_part = _split_where(line)

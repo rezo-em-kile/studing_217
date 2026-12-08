@@ -6,9 +6,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 MAX_INT_ABS = 10**1000
 IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-NUM_RE = re.compile(
-    r"^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
-)
+NUM_RE = re.compile(r"^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
 
 class CalcMathError(Exception):
     pass
@@ -47,7 +45,7 @@ def parse_where_clause(
         val_str = next(iter_eq).strip()
         if not IDENT_RE.match(var_name):
             raise CalcMathError(f"некорректное имя переменной '{var_name}'")
-        if var_name in ("true", "false", "AND", "OR", "NOT", "где"):
+        if var_name.lower() in ("true", "false", "and", "or", "not", "где"):
             raise CalcMathError(f"зарезервированное имя '{var_name}'")
         if not val_str:
             raise CalcMathError(f"не задано значение переменной '{var_name}'")
@@ -88,13 +86,15 @@ def _parse_literal_number(raw_num: str) -> int | float:
     return _check_number(val_float)
 
 def split_expression_and_where(line: str) -> tuple[str, str | None]:
-    parts = re.split(r"(?<!\S)где(?!\S)", line)
+    parts = re.split(r"(?:,\s*|\s+)где(?:\s+|$)", line, flags=re.IGNORECASE)
     if len(parts) == 1:
+        if re.match(r"^\s*где(?:\s+|$)", line, flags=re.IGNORECASE):
+            raise CalcMathError("пустое выражение перед 'где'")
         return line.strip(), None
     if len(parts) > 2:
         raise CalcMathError("повторное ключевое слово 'где'")
     iter_p = iter(parts)
-    expr_part = next(iter_p).strip()
+    expr_part = next(iter_p).strip().rstrip(",").strip()
     where_part = next(iter_p).strip()
     if not expr_part:
         raise CalcMathError("пустое выражение перед 'где'")
@@ -304,11 +304,17 @@ class _MathParser:
             if tok is not None and tok == ("OP", "+"):
                 self.consume()
                 right = self.parse_mul_div()
-                left = _check_number(left + right)
+                try:
+                    left = _check_number(left + right)
+                except OverflowError as exc:
+                    raise CalcMathError("переполнение при сложении") from exc
             elif tok is not None and tok == ("OP", "-"):
                 self.consume()
                 right = self.parse_mul_div()
-                left = _check_number(left - right)
+                try:
+                    left = _check_number(left - right)
+                except OverflowError as exc:
+                    raise CalcMathError("переполнение при вычитании") from exc
             else:
                 break
         return left
@@ -328,7 +334,10 @@ class _MathParser:
                 ):
                     if len(str(abs(left))) + len(str(abs(right))) - 1 > 1001:
                         raise CalcMathError("переполнение целого числа при умножении")
-                left = _check_number(left * right)
+                try:
+                    left = _check_number(left * right)
+                except OverflowError as exc:
+                    raise CalcMathError("переполнение при умножении") from exc
             elif tok is not None and tok == ("OP", "/"):
                 self.consume()
                 right = self.parse_unary()

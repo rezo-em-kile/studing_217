@@ -9,10 +9,13 @@ SCALAR_RE = re.compile(
     r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$"
 )
 
+
 class CalcMatrixError(Exception):
     pass
 
+
 MatrixData = list[list[int | float]]
+
 
 def _check_num(val: int | float) -> int | float:
     if isinstance(val, int):
@@ -25,6 +28,7 @@ def _check_num(val: int | float) -> int | float:
         return val
     raise CalcMatrixError("некорректное число в матрице")
 
+
 def _parse_num_token(raw: str) -> int | float:
     s = raw.strip()
     if not SCALAR_RE.match(s):
@@ -35,6 +39,7 @@ def _parse_num_token(raw: str) -> int | float:
         return _check_num(float(s))
     except ValueError as exc:
         raise CalcMatrixError(f"некорректный элемент '{raw}'") from exc
+
 
 def parse_matrix_literal(raw_text: str) -> tuple[MatrixData, int]:
     text = raw_text.strip()
@@ -115,10 +120,12 @@ def parse_matrix_literal(raw_text: str) -> tuple[MatrixData, int]:
 
     return rows, end_pos + 1
 
+
 def matrix_shape(m: MatrixData) -> tuple[int, int]:
     r_cnt = len(m)
     c_cnt = len(next(iter(m))) if r_cnt > 0 else 0
     return r_cnt, c_cnt
+
 
 def format_matrix_element(val: int | float, precision: int = 10) -> str:
     if isinstance(val, int):
@@ -145,6 +152,7 @@ def format_matrix_element(val: int | float, precision: int = 10) -> str:
         return f"{int_part}.{frac_trimmed}"
     return f"{s}.0"
 
+
 def format_matrix_multiline(m: MatrixData, precision: int = 10) -> str:
     formatted_rows = [
         "[" + ", ".join(format_matrix_element(x, precision) for x in row) + "]"
@@ -159,8 +167,9 @@ def format_matrix_multiline(m: MatrixData, precision: int = 10) -> str:
     lines = [f"[{first_row},"]
     for idx, r_str in enumerate(rest_rows):
         suffix = "]" if idx == len(rest_rows) - 1 else ","
-        lines.append(f" {r_str}{suffix}")
+        lines.append(f"  {r_str}{suffix}")
     return "\n".join(lines)
+
 
 def format_matrix_singleline(m: MatrixData, precision: int = 10) -> str:
     formatted_rows = [
@@ -184,6 +193,7 @@ def _add_sub_matrices(a: MatrixData, b: MatrixData, sign: int) -> MatrixData:
         res.append(new_row)
     return res
 
+
 def _mul_matrices(a: MatrixData, b: MatrixData) -> MatrixData:
     ra, ca = matrix_shape(a)
     rb, cb = matrix_shape(b)
@@ -203,6 +213,7 @@ def _mul_matrices(a: MatrixData, b: MatrixData) -> MatrixData:
         res.append(new_row)
     return res
 
+
 def _scale_matrix(m: MatrixData, scalar: int | float) -> MatrixData:
     res: MatrixData = []
     for row in m:
@@ -212,8 +223,10 @@ def _scale_matrix(m: MatrixData, scalar: int | float) -> MatrixData:
         res.append(new_row)
     return res
 
+
 def _transpose_matrix(m: MatrixData) -> MatrixData:
     return [list(col) for col in zip(*m)]
+
 
 def _det_exact_int(m: list[list[int]]) -> int:
     n = len(m)
@@ -242,6 +255,7 @@ def _det_exact_int(m: list[list[int]]) -> int:
     det_val = sign * a[n - 1][n - 1]
     _check_num(det_val)
     return det_val
+
 
 def _determinant_matrix(m: MatrixData) -> int | float:
     r_cnt, c_cnt = matrix_shape(m)
@@ -275,6 +289,7 @@ def _determinant_matrix(m: MatrixData) -> int | float:
             for j in range(k + 1, n):
                 a[i][j] -= factor * a[k][j]
     return _check_num(det)
+
 
 def evaluate_matrix(line: str, precision: int = 10) -> tuple[str, str]:
     stripped = line.strip()

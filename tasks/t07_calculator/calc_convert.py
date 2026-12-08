@@ -9,7 +9,7 @@ class CalcConvertError(Exception):
 
 CONVERT_RE = re.compile(
     r"^\s*convert\s+([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)"
-    r"\s+([A-Za-z°]+)\s+to\s+([A-Za-z°]+)\s*$",
+    r"\s+([A-Za-z°]+)\s+(?:to|in)\s+([A-Za-z°]+)\s*$",
     re.IGNORECASE,
 )
 
