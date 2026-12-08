@@ -301,7 +301,7 @@ class StoreSimulator:
             min_wait = 0.0
             avg_service = 0.0
         else:
-            avg_wait = total_wait / len(admitted)
+            avg_wait = total_wait / served_count
             avg_service = total_service / served_count
 
         work_horizon = last_finish_time
