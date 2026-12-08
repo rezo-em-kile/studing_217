@@ -82,11 +82,7 @@ def parse_tasks_text(text: str) -> TaskGraph:
 
         deps_clean = deps_part.strip()
         parsed_deps: list[str] = []
-        if deps_clean != "-":
-            if not deps_clean:
-                raise ValueError(
-                    f"Ошибка: строка {line_num}: пустой список зависимостей"
-                )
+        if deps_clean and deps_clean != "-":
             items = deps_clean.split(",")
             seen_local: set[str] = set()
             for item in items:
@@ -294,7 +290,7 @@ def handle_dialog_command(graph: TaskGraph, raw_line: str) -> str:
         seen_d: set[str] = set()
         for d in dep_args:
             if d == name:
-                return f"ОШИБКА: циклическая зависимость: {name} -> {name}"
+                return f"ОШИБКА: циклическая зависимость: {name} → {name}"
             if not graph.has_task(d):
                 return f"ОШИБКА: неизвестная зависимость '{d}'"
             if d not in seen_d:
@@ -317,12 +313,12 @@ def handle_dialog_command(graph: TaskGraph, raw_line: str) -> str:
         if not graph.has_task(b):
             return f"ОШИБКА: задача '{b}' не найдена"
         if a == b:
-            return f"ОШИБКА: циклическая зависимость: {a} -> {a}"
+            return f"ОШИБКА: циклическая зависимость: {a} → {a}"
         if b in graph.deps[a]:
             return f"{a} зависит от {b}"
         path_b_to_a = find_path(graph.deps, b, a)
         if path_b_to_a is not None:
-            cycle_str = " -> ".join([a] + path_b_to_a)
+            cycle_str = " → ".join([a] + path_b_to_a)
             return f"ОШИБКА: циклическая зависимость: {cycle_str}"
         graph.deps[a].append(b)
         return f"{a} зависит от {b}"
@@ -379,9 +375,11 @@ def handle_dialog_command(graph: TaskGraph, raw_line: str) -> str:
             return f"ОШИБКА: задача {name} не находится в ожидании"
         if graph.is_blocked(name):
             return f"ОШИБКА: задача {name} заблокирована"
-        unmet = [d for d in graph.deps[name] if graph.status.get(d) != "done"]
+        unmet = sorted(
+            d for d in graph.deps[name] if graph.status.get(d) != "done"
+        )
         if unmet:
-            return f"ОШИБКА: не выполнены зависимости для {name}"
+            return f"ОШИБКА: не выполнены зависимости для {name}: {', '.join(unmet)}"
         graph.status[name] = "done"
         return f"Задача {name} выполнена"
 
@@ -418,7 +416,6 @@ def handle_dialog_command(graph: TaskGraph, raw_line: str) -> str:
         if unblocked:
             return f"Задача {name} снова ожидает; разблокированы: {', '.join(unblocked)}"
         return f"Задача {name} снова ожидает"
-
     if cmd == "status":
         if len(rest) != 1:
             return "ОШИБКА: ожидается формат: status ИМЯ"
@@ -448,12 +445,11 @@ def handle_dialog_command(graph: TaskGraph, raw_line: str) -> str:
             return "ОШИБКА: команда stages не принимает аргументов"
         _, stages = compute_order_and_stages(graph.deps)
         if not stages:
-            return "Этапы: нет задач"
-        parts = [
+            return "нет задач"
+        return "\n".join(
             f"Этап {idx}: [{', '.join(st_tasks)}]"
             for idx, st_tasks in enumerate(stages, start=1)
-        ]
-        return "Этапы: " + "; ".join(parts)
+        )
 
     if cmd == "plan":
         if rest:
@@ -490,6 +486,7 @@ def handle_dialog_command(graph: TaskGraph, raw_line: str) -> str:
         if not overdue_tasks:
             return "Просрочены: нет"
         return f"Просрочены: {', '.join(overdue_tasks)}"
+
     if cmd == "save":
         if len(rest) != 1:
             return "ОШИБКА: ожидается формат: save ФАЙЛ"
@@ -514,7 +511,7 @@ def handle_dialog_command(graph: TaskGraph, raw_line: str) -> str:
         try:
             with open(filepath, "r", encoding="utf-8-sig") as fh:
                 payload = json.load(fh)
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             return f"ОШИБКА: не удалось загрузить файл: {exc}"
 
         if not isinstance(payload, dict) or "deps" not in payload:
@@ -607,7 +604,7 @@ def main(argv: list[str] | None = None) -> int:
     cycle = find_cycle(graph.deps)
     if cycle is not None:
         print("ОШИБКА: обнаружена циклическая зависимость!")
-        print(f"Цепочка: {' -> '.join(cycle)}")
+        print(f"Цепочка: {' → '.join(cycle)}")
         print("Невозможно определить порядок выполнения.")
         return 1
 
