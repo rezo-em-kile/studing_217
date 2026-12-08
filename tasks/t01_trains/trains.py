@@ -79,6 +79,71 @@ def parse_part(part: str, expected_keyword: str) -> str: # !!
             f"Ожидалось '{expected_keyword} ЧЧ:ММ', получено '{part.strip()}'"
         )
     return tokens[1] # !!
+def parse_schedule(lines) -> list[dict]: # !!
+    # Читает и валидирует расписание без регулярных выражений
+    trains = []
+    seen_names = set()
+
+    for line_num, raw_line in enumerate(lines, start=1):
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+
+        # Делим по первому двоеточию (название поезда двоеточий не содержит)
+        if ":" not in line:
+            raise ValueError(f"строка {line_num}: отсутствует двоеточие -> '{line}'")
+
+        name_part, rest = line.split(":", 1)
+        name = name_part.strip()
+        if not name:
+            raise ValueError(f"строка {line_num}: пустое название поезда")
+        if name in seen_names:
+            raise ValueError(
+                f"строка {line_num} ({name}): повторяющееся название поезда"
+            )
+        seen_names.add(name)
+
+        # Делим оставшуюся часть по запятой на прибытие и отправление
+        times_parts = rest.split(",")
+        if len(times_parts) != 2:
+            raise ValueError(
+                f"строка {line_num}: неверный разделитель запятая -> '{line}'"
+            )
+
+        try:
+            arr_str = parse_part(times_parts[0], "прибытие")
+            dep_str = parse_part(times_parts[1], "отправление")
+            arr_min, arr_fmt = parse_time(arr_str, is_departure=False)
+            dep_min, dep_fmt = parse_time(dep_str, is_departure=True)
+        except ValueError as err:
+            raise ValueError(
+                f"строка {line_num} ({name}): {err}"
+            ) from None  # frome None скрывает трассировку
+
+        actual_dep_min = dep_min + (24 * 60 if dep_min < arr_min else 0)
+        duration = actual_dep_min - arr_min  # длительность стоянки
+
+        if duration == 0:
+            raise ValueError(
+                f"cтрока {line_num} ({name}): стоянка не может быть нулевой"
+            )
+        if duration > 120:
+            raise ValueError(
+                f"cтрока {line_num} ({name}): стоянка превышает 2 часа ({duration} мин)"
+            )
+        trains.append(
+            {
+                "index": len(trains),
+                "name": name,
+                "arr": arr_min,
+                "dep": actual_dep_min,
+                "arr_fmt": arr_fmt,
+                "dep_fmt": dep_fmt,
+            }
+        )
+
+    return trains # !!
+
 
 
 
