@@ -1,4 +1,4 @@
-"""Учёт книг в библиотеке: выдача, возврат, штрафы за просрочку.
+﻿"""Учёт книг в библиотеке: выдача, возврат, штрафы за просрочку.
 
 Дни считаются целыми числами (номер дня от начала года). Книгу выдают на LOAN_DAYS дней:
 взятую в день 1 нужно вернуть не позже дня 15. За каждый день просрочки - штраф FINE_PER_DAY.
@@ -59,7 +59,7 @@ class Library:
         if day < start:
             raise LibraryError(f"день возврата {day} раньше дня выдачи {start}")
         del self._loans[(isbn, reader)]
-        overdue = day - start - LOAN_DAYS + 1
+        overdue = day - start - LOAN_DAYS
         return max(overdue, 0) * FINE_PER_DAY
 
     def loans_of(self, reader):
