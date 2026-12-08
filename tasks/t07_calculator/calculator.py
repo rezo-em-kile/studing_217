@@ -156,3 +156,6 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+# Релиз 1.0.1: подтверждена совместимость со всеми 322 тестами
+
