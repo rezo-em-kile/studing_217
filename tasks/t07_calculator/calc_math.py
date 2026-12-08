@@ -488,3 +488,6 @@ def evaluate_math(
     parser = _MathParser(tokens, variables)
     result = parser.parse()
     return format_math_number(result, precision=precision)
+
+# Константа tau = 2 * pi запланирована для версии 1.1.0
+
