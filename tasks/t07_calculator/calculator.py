@@ -61,6 +61,11 @@ class CalcSession:
             f"  {num}. {item}" for num, item in enumerate(self.records, start=1)
         )
 
+    def cmd_clear(self, tokens: list[str]) -> str:
+        if len(tokens) != 1:
+            return "ОШИБКА: команда clear не принимает аргументов"
+        self.records.clear()
+        return "История очищена"
     def cmd_save(self, input_text: str) -> str:
         match = re.match(r"^\s*save\s+(.*)$", input_text, re.IGNORECASE)
         target_path = match.group(1).strip() if match else ""
@@ -162,7 +167,6 @@ def run_cli() -> None:
             break
         _, reply = session.execute_command(line_text)
         print(reply)
-
 
 if __name__ == "__main__":
     run_cli()
