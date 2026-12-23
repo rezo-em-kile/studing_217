@@ -8,34 +8,29 @@ TIMESTAMP_RE = re.compile(
 )
 TYPE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
 KV_RE = re.compile(r'([A-Za-z0-9_.-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^,\s]+))')
+LINE_RE = re.compile(
+    r"^[ \t]*"
+    r"(?P<ts>\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2}|[+-]\d{4})?)"
+    r"[ \t]*(?P<sep>[|;\t])[ \t]*"
+    r"(?P<type>[A-Za-z][A-Za-z0-9_]*)"
+    r"(?:[ \t]*(?P=sep)[ \t]*(?P<desc>.*))?[ \t]*$"
+)
 
 
 def fmt_int(n):
     return f"{n:,}".replace(",", " ")
 
 
-def plural_events(n):
-    rem100 = n % 100
-    rem10 = n % 10
+def plural_ru(n, form1, form2, form5):
+    rem100 = abs(n) % 100
+    rem10 = abs(n) % 10
     if 11 <= rem100 <= 14:
-        return "событий"
+        return form5
     if rem10 == 1:
-        return "событие"
+        return form1
     if 2 <= rem10 <= 4:
-        return "события"
-    return "событий"
-
-
-def plural_errors(n):
-    rem100 = n % 100
-    rem10 = n % 10
-    if 11 <= rem100 <= 14:
-        return "ошибок"
-    if rem10 == 1:
-        return "ошибка"
-    if 2 <= rem10 <= 4:
-        return "ошибки"
-    return "ошибок"
+        return form2
+    return form5
 
 
 def format_size(num_bytes):
@@ -46,6 +41,15 @@ def format_size(num_bytes):
         return f"{kb:.1f} КБ"
     mb = kb / 1024.0
     return f"{mb:.1f} МБ"
+
+
+def validate_input_file(file_path):
+    if not os.path.exists(file_path):
+        raise FileNotFoundError(f"файл '{file_path}' не существует")
+    if os.path.isdir(file_path):
+        raise IsADirectoryError(f"указанный путь '{file_path}' является директорией")
+    if not os.access(file_path, os.R_OK):
+        raise PermissionError(f"нет прав на чтение файла '{file_path}'")
 
 
 def parse_args(argv):
@@ -78,6 +82,9 @@ def parse_args(argv):
                     raise ValueError(f"не указано значение для параметра {flag}")
                 i += 1
                 val_str = argv[i]
+
+            if not val_str:
+                raise ValueError(f"значение параметра {flag} не может быть пустым")
 
             if not (val_str.isascii() and val_str.isdigit()):
                 raise ValueError(
@@ -141,15 +148,6 @@ def extract_codes(desc):
     return codes
 
 
-LINE_RE = re.compile(
-    r"^[ \t]*"
-    r"(?P<ts>\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2}|[+-]\d{4})?)"
-    r"[ \t]*(?P<sep>[|;\t])[ \t]*"
-    r"(?P<type>[A-Za-z][A-Za-z0-9_]*)"
-    r"(?:[ \t]*(?P=sep)[ \t]*(?P<desc>.*))?[ \t]*$"
-)
-
-
 def parse_log_line(raw_line):
     line = raw_line.rstrip("\r\n")
     m = LINE_RE.match(line)
@@ -160,9 +158,12 @@ def parse_log_line(raw_line):
     if dt_utc is None:
         return None
 
-    ev_type = m.group("type").upper()
+    ev_type = m.group("type")
+    if not TYPE_RE.match(ev_type):
+        return None
+
     desc = (m.group("desc") or "").strip(" \t")
-    return dt_utc, ev_type, desc
+    return dt_utc, ev_type.upper(), desc
 
 
 def format_dt(dt, show_date):
@@ -183,6 +184,7 @@ def format_bucket(bucket_idx, bucket_min, show_date):
 
 
 def analyze_file(file_path, bucket_min, gap_min):
+    validate_input_file(file_path)
     file_size = os.path.getsize(file_path)
     epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
@@ -258,8 +260,7 @@ def analyze_file(file_path, bucket_min, gap_min):
                     err_first_dt = dt_utc
                 err_last_dt = dt_utc
                 err_streak_count += 1
-                for code in extract_codes(desc):
-                    err_codes.add(code)
+                err_codes.update(extract_codes(desc))
             else:
                 flush_streak()
 
@@ -342,11 +343,11 @@ def print_report(res, bucket_min, gap_min):
         avg_val = res["parsed_count"] / num_buckets
         print(
             f"  Максимальная нагрузка: {format_bucket(max_b, bucket_min, show_date)} "
-            f"({fmt_int(max_val)} {plural_events(max_val)})"
+            f"({fmt_int(max_val)} {plural_ru(max_val, 'событие', 'события', 'событий')})"
         )
         print(
             f"  Минимальная нагрузка: {format_bucket(min_b, bucket_min, show_date)} "
-            f"({fmt_int(min_val)} {plural_events(min_val)})"
+            f"({fmt_int(min_val)} {plural_ru(min_val, 'событие', 'события', 'событий')})"
         )
         print(f"  Среднее за {bucket_min} мин: {avg_val:.1f}")
 
@@ -370,7 +371,7 @@ def print_report(res, bucket_min, gap_min):
                 codes_part = f" (code={', '.join(s_codes)})"
             print(
                 f"  {format_dt(s_start, show_date)}\u2013{format_dt(s_end, show_date)}: "
-                f"{fmt_int(s_cnt)} {plural_errors(s_cnt)} подряд{codes_part} - ВОЗМОЖНЫЙ СБОЙ"
+                f"{fmt_int(s_cnt)} {plural_ru(s_cnt, 'ошибка', 'ошибки', 'ошибок')} подряд{codes_part} - ВОЗМОЖНЫЙ СБОЙ"
             )
 
 
@@ -392,3 +393,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
