@@ -1,3 +1,4 @@
+import heapq
 import sys
 
 PRICES = {"o": 300, "V": 600, "D": 300}
@@ -15,7 +16,7 @@ def parse_time(s):
         raise ValueError(f"неверный формат времени '{s}' (ожидается ЧЧ:ММ)")
     h = parse_uint(parts[0])
     m = parse_uint(parts[1])
-    if h is None or m is None:  # указывает ли h или m на None
+    if h is None or m is None:
         raise ValueError(f"время должно состоять из цифр '{s}'")
     if not (0 <= h <= 23 and 0 <= m <= 59):
         raise ValueError(f"некорректное время '{s}'")
@@ -50,13 +51,19 @@ def load_hall(path):
     return rows, total_seats
 
 
-def update_expirations(bookings, current_time):
-    for b in bookings:
-        if b["status"] == "active" and current_time >= b["created_at"] + 10:
+
+def update_expirations(state):
+    exp_heap = state["exp_heap"]
+    bookings = state["bookings"]
+    current_time = state["current_time"]
+
+    while exp_heap and exp_heap[0][0] <= current_time:
+        expire_at, bid = heapq.heappop(exp_heap)
+        b = bookings[bid - 1]
+        if b["status"] == "active":
             b["status"] = "expired"
-            b["expired_at"] = b["created_at"] + 10
-            session = b["session"]
-            session["occupied"].pop((b["row"], b["col"]), None)
+            b["expired_at"] = expire_at
+            b["session"]["occupied"].pop((b["row"], b["col"]), None)
 
 
 def handle_time(rest, state):
@@ -75,7 +82,7 @@ def handle_time(rest, state):
         )
         return
     state["current_time"] = new_time
-    update_expirations(state["bookings"], state["current_time"])
+    update_expirations(state)
     print(f"Время: {format_time(state['current_time'])}")
 
 
@@ -164,6 +171,7 @@ def handle_book(rest, state):
         return
 
     bookings = state["bookings"]
+    exp_heap = state["exp_heap"]
     for r, c, price in parsed_seats:
         booking_id = len(bookings) + 1
         booking = {
@@ -180,6 +188,7 @@ def handle_book(rest, state):
             "expired_at": None,
         }
         bookings.append(booking)
+        heapq.heappush(exp_heap, (current_time + 10, booking_id))
         session["occupied"][(r, c)] = booking
         session["history"].append(booking)
         print(
@@ -304,7 +313,6 @@ def handle_history(rest, state):
             f"  {format_time(b['created_at'])} {b['user']} \u2192 ряд {b['row']}, место {b['col']} ({st})"
         )
 
-
 HANDLERS = {
     "time": handle_time,
     "session": handle_session,
@@ -337,6 +345,7 @@ def main():
         "current_time": 0,
         "sessions": {},
         "bookings": [],
+        "exp_heap": [],
     }
 
     sys.stdin.reconfigure(encoding="utf-8-sig")
@@ -357,3 +366,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
