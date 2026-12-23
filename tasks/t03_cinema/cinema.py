@@ -1,4 +1,4 @@
-import heapq
+import heapq  
 import sys
 
 PRICES = {"o": 300, "V": 600, "D": 300}
@@ -243,16 +243,23 @@ def handle_cancel(rest, state):
     print(f"Бронь {b['id']} отменена")
 
 
-def handle_show(rest, state):
+
+def get_session(rest, cmd_name, state):
     tokens = rest.split()
     if len(tokens) != 1:
-        print("ОШИБКА: ожидается формат 'show СЕАНС'")
-        return
+        print(f"ОШИБКА: ожидается формат '{cmd_name} СЕАНС'")
+        return None
     sess_name = tokens[0]
     if sess_name not in state["sessions"]:
         print(f"ОШИБКА: сеанс '{sess_name}' не найден")
+        return None
+    return state["sessions"][sess_name]
+
+
+def handle_show(rest, state):
+    session = get_session(rest, "show", state)
+    if session is None:
         return
-    session = state["sessions"][sess_name]
     hall_rows = state["hall_rows"]
     max_cols = state["max_cols"]
     label_width = state["label_width"]
@@ -273,30 +280,19 @@ def handle_show(rest, state):
 
 
 def handle_free(rest, state):
-    tokens = rest.split()
-    if len(tokens) != 1:
-        print("ОШИБКА: ожидается формат 'free СЕАНС'")
+    session = get_session(rest, "free", state)
+    if session is None:
         return
-    sess_name = tokens[0]
-    if sess_name not in state["sessions"]:
-        print(f"ОШИБКА: сеанс '{sess_name}' не найден")
-        return
-    session = state["sessions"][sess_name]
     total_seats = state["total_seats"]
     free_count = total_seats - len(session["occupied"])
     print(f"Свободно мест: {free_count} из {total_seats}")
 
 
 def handle_history(rest, state):
-    tokens = rest.split()
-    if len(tokens) != 1:
-        print("ОШИБКА: ожидается формат 'history СЕАНС'")
+    session = get_session(rest, "history", state)
+    if session is None:
         return
-    sess_name = tokens[0]
-    if sess_name not in state["sessions"]:
-        print(f"ОШИБКА: сеанс '{sess_name}' не найден")
-        return
-    history_list = state["sessions"][sess_name]["history"]
+    history_list = session["history"]
     if not history_list:
         print("История пуста")
         return
@@ -310,8 +306,9 @@ def handle_history(rest, state):
         else:
             st = f"истекло в {format_time(b['expired_at'])}"
         print(
-            f"  {format_time(b['created_at'])} {b['user']} \u2192 ряд {b['row']}, место {b['col']} ({st})"
+            f"  {format_time(b['created_at'])} {b['user']} → ряд {b['row']}, место {b['col']} ({st})"
         )
+
 
 HANDLERS = {
     "time": handle_time,
