@@ -574,6 +574,65 @@ class Scheduler:
         self.tasks = temp_sched.tasks
         return f"Загружено задач: {len(self.tasks)}"
 
+    def execute_command(self, line: str) -> str:
+        parts = line.strip().split()
+        if not parts:
+            return ""
+        cmd = parts[0]
+        args = parts[1:]
+
+        handlers = {
+            "add": self.cmd_add,
+            "dep": self.cmd_dep,
+            "undep": self.cmd_undep,
+            "remove": self.cmd_remove,
+            "done": self.cmd_done,
+            "fail": self.cmd_fail,
+            "reset": self.cmd_reset,
+            "status": self.cmd_status,
+            "ready": self.cmd_ready,
+            "order": self.cmd_order,
+            "stages": self.cmd_stages,
+            "plan": self.cmd_plan,
+            "deadline": self.cmd_deadline,
+            "overdue": self.cmd_overdue,
+            "save": self.cmd_save,
+            "load": self.cmd_load,
+        }
+        handler = handlers.get(cmd)
+        if handler is None:
+            return f"ОШИБКА: неизвестная команда '{cmd}'"
+        return handler(args)
+
+
+def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8")
+
+    sched = Scheduler()
+
+    if len(sys.argv) == 1:
+        for line in sys.stdin:
+            if line.strip():
+                print(sched.execute_command(line))
+    elif len(sys.argv) == 2:
+        err = sched.load_tasks_file(sys.argv[1])
+        if err is not None:
+            print(err, file=sys.stderr)
+            sys.exit(1)
+        ok, out = sched.format_plan()
+        print(out)
+        sys.exit(0 if ok else 1)
+    else:
+        print("Ошибка: неверное число аргументов", file=sys.stderr)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()
+
     
 
     
