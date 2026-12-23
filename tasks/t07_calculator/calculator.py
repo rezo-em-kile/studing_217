@@ -154,14 +154,17 @@ def run_cli() -> None:
         print(reply)
         sys.exit(1 if failed else 0)
 
-    for input_text in sys.stdin:
-        line_text = input_text.strip()
-        if not line_text:
-            continue
-        if line_text.lower() in ("exit", "quit"):
-            break
-        _, reply = session.execute_command(line_text)
-        print(reply)
+    try:
+        for input_text in sys.stdin:
+            line_text = input_text.strip()
+            if not line_text:
+                continue
+            if line_text.lower() in ("exit", "quit"):
+                break
+            _, reply = session.execute_command(line_text)
+            print(reply)
+    except (KeyboardInterrupt, EOFError):
+        pass
 
 
 if __name__ == "__main__":
